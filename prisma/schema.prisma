@@ -1,0 +1,52 @@
+// prisma/schema.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql" // Ou sqlite, dependendo do que você estiver usando agora
+  url      = env("DATABASE_URL")
+}
+
+model Categoria {
+  id        String      @id @default(uuid())
+  nome      String
+  tipo      String      // "RECEITA" ou "DESPESA"
+  ordem     Int         @default(0) // <--- NOVO CAMPO
+  createdAt DateTime    @default(now())
+  transacoes Transacao[]
+
+  @@unique([nome, tipo])
+}
+
+model Transacao {
+  id          String     @id @default(uuid())
+  valor       Float
+  descricao   String?    // Ex: "TV Samsung (1/10)"
+  mes         Int
+  ano         Int
+  
+  categoriaId String
+  categoria   Categoria  @relation(fields: [categoriaId], references: [id], onDelete: Cascade)
+
+  // NOVOS CAMPOS PARA CARTÃO
+  cartaoId    String?
+  cartao      Cartao?    @relation(fields: [cartaoId], references: [id], onDelete: SetNull)
+  parcela     String?    // Ex: "1/10"
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  @@unique([categoriaId, mes, ano, descricao, parcela]) // Unique ajustado
+}
+
+model Cartao {
+  id          String      @id @default(uuid())
+  nome        String      // Ex: "Nubank", "XP Visa"
+  cor         String      // Ex: "#820ad1"
+  fechamento  Int         @default(1) // Dia que fecha a fatura
+  vencimento  Int         @default(10) // Dia que vence
+  transacoes  Transacao[]
+}
+
