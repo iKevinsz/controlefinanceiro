@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, X, Tag } from "lucide-react";
-import { criarCategoria } from "../actions";
+import { useState, useEffect } from "react";
+import { createPortal } from "react-dom"; // <--- Importante para resolver o problema visual
+import { Plus, X, Loader2 } from "lucide-react";
+import { criarNovaCategoria } from "../actions";
 
 interface Props {
   tipo: "RECEITA" | "DESPESA";
@@ -10,95 +11,106 @@ interface Props {
 
 export function ModalNovaCategoria({ tipo }: Props) {
   const [isOpen, setIsOpen] = useState(false);
-  const isReceita = tipo === "RECEITA";
+  const [nome, setNome] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  // Evita erro de hidratação no Next.js ao usar document.body
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!nome.trim()) return;
+
+    setLoading(true);
+    try {
+      await criarNovaCategoria(nome, tipo);
+      setNome("");
+      setIsOpen(false);
+    } catch (error) {
+      console.error("Erro ao criar categoria:", error);
+      alert("Erro ao criar categoria.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // O conteúdo do modal (janela)
+  const modalContent = (
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
+      {/* Overlay clicável para fechar */}
+      <div className="absolute inset-0" onClick={() => setIsOpen(false)} />
+
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden animate-in zoom-in-95 duration-200 relative z-10">
+        
+        {/* Cabeçalho */}
+        <div className="bg-slate-50 px-6 py-4 border-b border-gray-100 flex justify-between items-center">
+          <h3 className="font-bold text-slate-700">Nova {tipo === 'DESPESA' ? 'Saída' : 'Entrada'}</h3>
+          <button 
+            onClick={() => setIsOpen(false)}
+            className="text-gray-400 hover:text-gray-600 transition-colors p-1"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        {/* Formulário */}
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+              Nome da Categoria
+            </label>
+            <input 
+              autoFocus
+              type="text" 
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+              placeholder="Ex: Mercado, Assinaturas, Lazer..."
+              className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-slate-800"
+            />
+          </div>
+
+          <div className="flex gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="flex-1 px-4 py-3 rounded-xl border border-gray-200 text-slate-600 font-semibold hover:bg-gray-50 transition-colors"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={loading || !nome.trim()}
+              className="flex-1 px-4 py-3 rounded-xl bg-blue-600 text-white font-bold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+            >
+              {loading ? <Loader2 size={18} className="animate-spin" /> : "Salvar"}
+            </button>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  );
 
   return (
     <>
-      {/* Botão Gatilho (Pequeno +) */}
+      {/* BOTÃO (Fica na tabela) */}
       <button
-        onClick={() => setIsOpen(true)}
-        className={`p-1.5 rounded-lg transition-colors border border-dashed ${
-          isReceita 
-            ? "bg-emerald-50 text-emerald-600 border-emerald-200 hover:bg-emerald-100" 
-            : "bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100"
-        }`}
-        title={`Nova Categoria de ${isReceita ? 'Receita' : 'Despesa'}`}
+        type="button" // Importante para não submeter forms externos
+        onClick={(e) => {
+            e.stopPropagation(); // Evita cliques indesejados na linha da tabela
+            setIsOpen(true);
+        }}
+        className="h-8 w-8 bg-white border border-rose-100 rounded-full flex items-center justify-center text-rose-500 hover:bg-rose-50 hover:border-rose-300 hover:scale-110 transition-all shadow-sm cursor-pointer"
+        title="Adicionar Nova Categoria"
       >
-        <Plus size={14} strokeWidth={3} />
+        <Plus size={16} strokeWidth={3} />
       </button>
 
-      {/* Modal */}
-      {isOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200">
-            
-            {/* Header */}
-            <div className={`px-6 py-4 border-b flex justify-between items-center ${
-                isReceita ? 'bg-emerald-50 border-emerald-100' : 'bg-rose-50 border-rose-100'
-            }`}>
-              <h3 className={`font-bold flex items-center gap-2 ${
-                  isReceita ? 'text-emerald-800' : 'text-rose-800'
-              }`}>
-                <Tag size={18} />
-                Nova {isReceita ? "Receita" : "Despesa"}
-              </h3>
-              <button 
-                onClick={() => setIsOpen(false)}
-                className="text-slate-400 hover:text-slate-600 transition"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {/* Form */}
-            <form 
-              action={async (formData) => {
-                await criarCategoria(formData);
-                setIsOpen(false);
-              }} 
-              className="p-6 space-y-4"
-            >
-              <input type="hidden" name="tipo" value={tipo} />
-              
-              <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase mb-1.5 block">
-                    Nome da Categoria
-                </label>
-                <input 
-                  name="nome" 
-                  autoFocus
-                  placeholder={isReceita ? "Ex: Salário, Freelance..." : "Ex: Mercado, Aluguel, Lazer..."}
-                  className="w-full p-3.5 border border-slate-200 rounded-xl bg-slate-50 outline-none focus:ring-2 focus:bg-white transition text-sm font-bold text-slate-700"
-                  style={{ 
-                      // Cor dinâmica do anel de foco
-                      borderColor: 'transparent',
-                      boxShadow: 'none'
-                   }}
-                   // Pequeno truque para aplicar classes condicionais de focus via style ou className dinâmico:
-                   className={`w-full p-3.5 border border-slate-200 rounded-xl bg-slate-50 outline-none focus:ring-2 transition text-sm font-bold text-slate-700 ${
-                       isReceita ? 'focus:ring-emerald-500' : 'focus:ring-rose-500'
-                   }`}
-                  required 
-                />
-              </div>
-
-              <div className="pt-2">
-                <button 
-                    type="submit"
-                    className={`w-full py-3.5 rounded-xl font-bold text-white text-sm tracking-wide shadow-lg transition active:scale-95 ${
-                        isReceita 
-                            ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200' 
-                            : 'bg-rose-600 hover:bg-rose-700 shadow-rose-200'
-                    }`}
-                >
-                    SALVAR CATEGORIA
-                </button>
-              </div>
-            </form>
-
-          </div>
-        </div>
-      )}
+      {/* MODAL (Renderizado direto no body via Portal) */}
+      {isOpen && mounted && createPortal(modalContent, document.body)}
     </>
   );
 }

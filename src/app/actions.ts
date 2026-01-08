@@ -63,24 +63,32 @@ export async function deletarTransacao(categoriaId: string, mes: number, ano: nu
 // 2. CATEGORIAS (CRIAR, EDITAR, DELETAR, REORDENAR)
 // =========================================================
 
-export async function criarCategoria(formData: FormData) {
-  const nome = formData.get("nome") as string;
-  const tipo = formData.get("tipo") as string;
+export async function criarNovaCategoria(nome: string, tipo: "RECEITA" | "DESPESA") {
+  try {
+    // 1. Descobre qual é a última ordem para colocar a nova categoria no final da lista
+    const ultimaCategoria = await prisma.categoria.findFirst({
+      where: { tipo },
+      orderBy: { ordem: 'desc' }
+    });
 
-  if (!nome || !tipo) return;
+    const novaOrdem = (ultimaCategoria?.ordem || 0) + 1;
 
-  const lastCat = await prisma.categoria.findFirst({
-    where: { tipo },
-    orderBy: { ordem: 'desc' }
-  });
+    // 2. Cria a categoria no banco
+    await prisma.categoria.create({
+      data: {
+        nome,
+        tipo,
+        ordem: novaOrdem
+      }
+    });
 
-  const novaOrdem = lastCat ? (lastCat.ordem || 0) + 1 : 0;
-
-  await prisma.categoria.create({
-    data: { nome, tipo, ordem: novaOrdem }
-  });
-
-  revalidatePath("/");
+    // 3. Atualiza a tela para exibir a nova categoria
+    revalidatePath("/");
+    return { success: true };
+  } catch (error) {
+    console.error("Erro ao criar categoria:", error);
+    throw new Error("Falha ao criar categoria");
+  }
 }
 
 export async function editarCategoria(id: string, novoNome: string) {

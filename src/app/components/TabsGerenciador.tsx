@@ -1,23 +1,71 @@
 "use client";
 
-import { useState } from "react";
-import { CreditCard, LayoutGrid, Plus, Calendar, X, Wallet, CheckCircle2, Edit2, Trash2, Search, AlertCircle } from "lucide-react";
+import { useState, useMemo } from "react";
+import { CreditCard, LayoutGrid, Plus, Calendar, X, Wallet, Edit2, Trash2, Filter, ArrowUpDown } from "lucide-react";
 import { criarCartao, criarCompraCartao, deletarTransacaoPorId, editarTransacao } from "../actions";
 
 export function TabsGerenciador({ children, cartoes = [], categorias = [], transacoes = [] }: any) {
   const [activeTab, setActiveTab] = useState<"PLANILHA" | "CARTOES">("PLANILHA");
   
-  // Modais de Criação
+  // Estados de Filtro e Ordenação
+  const [filtroCartao, setFiltroCartao] = useState<string>("TODOS");
+  const [filtroMes, setFiltroMes] = useState<string>("TODOS");
+  const [ordenacao, setOrdenacao] = useState<string>("DATA_ASC"); 
+
+  // Modais
   const [showModalCartao, setShowModalCartao] = useState(false);
   const [showModalDespesa, setShowModalDespesa] = useState(false);
-  
-  // Modais de Edição
   const [editingTransacao, setEditingTransacao] = useState<any | null>(null);
 
-  // Filtra apenas transações que pertencem a um cartão
-  const comprasCartao = transacoes.filter((t: any) => t.cartaoId !== null);
+  // 1. LÓGICA PARA ENCONTRAR A CATEGORIA PADRÃO "CARTÃO"
+  const categoriaCartaoPadrao = useMemo(() => {
+    return categorias.find((c: any) => 
+        c.nome.toLowerCase().includes("cartão") || 
+        c.nome.toLowerCase().includes("cartao")
+    );
+  }, [categorias]);
 
-  // Função auxiliar para encontrar nome do cartão e cor
+  // 2. Filtra apenas transações que pertencem a um cartão
+  const todasComprasCartao = transacoes.filter((t: any) => t.cartaoId !== null);
+
+  // 3. Calcula totais por cartão
+  const getTotalGeralPorCartao = (idCartao: string) => {
+     return todasComprasCartao
+        .filter((t: any) => t.cartaoId === idCartao)
+        .reduce((acc: number, t: any) => acc + t.valor, 0);
+  };
+
+  // 4. Aplica Filtros e Ordenação
+  const transacoesProcessadas = useMemo(() => {
+    let dados = [...todasComprasCartao];
+
+    if (filtroMes !== "TODOS") {
+        dados = dados.filter((t) => t.mes === Number(filtroMes));
+    }
+
+    dados.sort((a, b) => {
+        if (ordenacao === "DATA_DESC") { 
+            if (a.ano !== b.ano) return b.ano - a.ano;
+            return b.mes - a.mes;
+        }
+        if (ordenacao === "DATA_ASC") { 
+            if (a.ano !== b.ano) return a.ano - b.ano;
+            return a.mes - b.mes;
+        }
+        if (ordenacao === "VALOR_DESC") return b.valor - a.valor;
+        if (ordenacao === "VALOR_ASC") return a.valor - b.valor;
+        return 0;
+    });
+
+    return dados;
+  }, [todasComprasCartao, filtroMes, ordenacao]);
+
+  const cartoesVisiveis = useMemo(() => {
+      if (filtroCartao === "TODOS") return cartoes;
+      return cartoes.filter((c: any) => c.id === filtroCartao);
+  }, [cartoes, filtroCartao]);
+
+  // Auxiliar
   const getCartaoInfo = (id: string) => cartoes.find((c: any) => c.id === id) || { nome: 'Desconhecido', cor: '#cbd5e1' };
 
   return (
@@ -66,7 +114,7 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                     <CreditCard className="text-purple-600" />
                     Gerenciamento de Cartões
                 </h2>
-                <p className="text-slate-500 text-sm mt-1">Gerencie seus limites e lance compras parceladas.</p>
+                <p className="text-slate-500 text-sm mt-1">Visualize seus limites e gastos por cartão.</p>
             </div>
             
             <div className="flex gap-3 w-full md:w-auto">
@@ -85,7 +133,7 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
             </div>
         </div>
 
-        {/* CARDS DOS CARTÕES */}
+        {/* CARDS DOS CARTÕES (VISÃO GERAL) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
             {cartoes.length === 0 && (
                 <div className="col-span-full py-12 flex flex-col items-center justify-center bg-white rounded-3xl border-2 border-dashed border-slate-200">
@@ -93,7 +141,9 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                     <p className="text-slate-500 font-medium">Nenhum cartão cadastrado.</p>
                 </div>
             )}
-            {cartoes.map((c: any) => (
+            {cartoes.map((c: any) => {
+                const totalGasto = getTotalGeralPorCartao(c.id);
+                return (
                 <div key={c.id} className="group relative h-48 rounded-3xl p-6 text-white shadow-xl shadow-slate-200 flex flex-col justify-between overflow-hidden hover:-translate-y-1 transition-all"
                      style={{ background: `linear-gradient(135deg, ${c.cor}, #111827)` }}>
                     <div className="absolute top-0 right-0 w-64 h-64 bg-white opacity-5 rounded-full -translate-y-1/2 translate-x-1/2 blur-3xl pointer-events-none"></div>
@@ -101,87 +151,150 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                         <span className="font-bold text-xl tracking-wide">{c.nome}</span>
                         <CreditCard className="opacity-80" size={24} />
                     </div>
-                    <div className="relative z-10">
-                        <p className="text-[10px] opacity-60 uppercase font-bold tracking-wider mb-1">Vencimento</p>
-                        <span className="text-2xl font-mono font-bold">Dia {c.vencimento}</span>
+                    <div className="relative z-10 flex justify-between items-end">
+                        <div>
+                            <p className="text-[10px] opacity-60 uppercase font-bold tracking-wider mb-1">Vencimento</p>
+                            <span className="text-xl font-mono font-bold">Dia {c.vencimento}</span>
+                        </div>
+                        <div className="text-right">
+                             <p className="text-[10px] opacity-60 uppercase font-bold tracking-wider mb-1">Total Acumulado</p>
+                             <span className="text-2xl font-black tracking-tight">
+                                {totalGasto.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                             </span>
+                        </div>
                     </div>
                 </div>
-            ))}
+            )})}
         </div>
 
-        {/* LISTA DE LANÇAMENTOS */}
-        <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/50 border border-slate-100 overflow-hidden">
-            <div className="px-8 py-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-                <h3 className="font-bold text-slate-800 flex items-center gap-2">
+        {/* ÁREA DE FILTROS */}
+        <div className="bg-white rounded-3xl shadow-xl shadow-slate-200/50 border border-slate-100 overflow-hidden mb-8">
+            <div className="px-6 py-4 flex flex-col lg:flex-row gap-4 justify-between items-center bg-slate-50/50">
+                <div className="flex items-center gap-2">
                     <Wallet className="text-slate-400" size={20} />
-                    Histórico de Lançamentos
-                </h3>
-                <span className="text-xs font-bold text-slate-400 bg-white px-3 py-1 rounded-full border border-slate-200">
-                    {comprasCartao.length} registros
-                </span>
-            </div>
-
-            {comprasCartao.length === 0 ? (
-                <div className="p-12 text-center text-slate-400">
-                    Nenhuma compra lançada nos cartões este ano.
+                    <h3 className="font-bold text-slate-800">Filtros de Visualização</h3>
                 </div>
-            ) : (
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                        <thead className="bg-white text-slate-400 font-bold text-[10px] uppercase tracking-widest border-b border-slate-100">
-                            <tr>
-                                <th className="px-8 py-4">Cartão</th>
-                                <th className="px-4 py-4">Descrição / Parcela</th>
-                                <th className="px-4 py-4">Mês Ref.</th>
-                                <th className="px-4 py-4 text-right">Valor</th>
-                                <th className="px-8 py-4 text-right">Ações</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-50">
-                            {comprasCartao.map((t: any) => {
-                                const cartao = getCartaoInfo(t.cartaoId);
-                                return (
-                                    <tr key={t.id} className="hover:bg-slate-50/80 transition-colors group">
-                                        <td className="px-8 py-4">
-                                            <div className="flex items-center gap-2">
-                                                <div className="w-3 h-3 rounded-full shadow-sm" style={{ backgroundColor: cartao.cor }}></div>
-                                                <span className="font-bold text-slate-700">{cartao.nome}</span>
-                                            </div>
-                                        </td>
-                                        <td className="px-4 py-4 font-medium text-slate-600">
-                                            {t.descricao}
-                                        </td>
-                                        <td className="px-4 py-4 text-slate-500 font-mono text-xs">
-                                            {new Date(0, t.mes - 1).toLocaleString('pt-BR', { month: 'short' }).toUpperCase()}/{t.ano}
-                                        </td>
-                                        <td className="px-4 py-4 text-right font-bold text-slate-800">
-                                            {t.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                                        </td>
-                                        <td className="px-8 py-4 text-right">
-                                            <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                <button 
-                                                    onClick={() => setEditingTransacao(t)}
-                                                    className="p-2 bg-white border border-slate-200 text-blue-600 rounded-lg hover:bg-blue-50 transition shadow-sm" 
-                                                    title="Editar"
-                                                >
-                                                    <Edit2 size={14} />
-                                                </button>
-                                                <form action={async () => {
-                                                    if(confirm("Tem certeza que deseja excluir este lançamento?")) {
-                                                        await deletarTransacaoPorId(t.id);
-                                                    }
-                                                }}>
-                                                    <button className="p-2 bg-white border border-slate-200 text-red-600 rounded-lg hover:bg-red-50 transition shadow-sm" title="Excluir">
-                                                        <Trash2 size={14} />
-                                                    </button>
-                                                </form>
-                                            </div>
-                                        </td>
+
+                <div className="flex flex-wrap gap-2 w-full lg:w-auto">
+                    {/* Filtro Cartão */}
+                    <div className="relative group flex-1 lg:flex-none">
+                        <CreditCard className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14}/>
+                        <select 
+                            value={filtroCartao}
+                            onChange={(e) => setFiltroCartao(e.target.value)}
+                            className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-600 outline-none focus:border-purple-500 appearance-none cursor-pointer"
+                        >
+                            <option value="TODOS">Todos os Cartões</option>
+                            {cartoes.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                        </select>
+                    </div>
+
+                    {/* Filtro Mês */}
+                    <div className="relative group flex-1 lg:flex-none">
+                        <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14}/>
+                        <select 
+                            value={filtroMes}
+                            onChange={(e) => setFiltroMes(e.target.value)}
+                            className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-600 outline-none focus:border-purple-500 appearance-none cursor-pointer"
+                        >
+                            <option value="TODOS">Todos os Meses</option>
+                            {Array.from({length: 12}, (_, i) => (
+                                <option key={i} value={i+1}>{new Date(0, i).toLocaleString('pt-BR', {month:'short'}).toUpperCase()}</option>
+                            ))}
+                        </select>
+                    </div>
+
+                    {/* Ordenação */}
+                    <div className="relative group flex-1 lg:flex-none">
+                        <ArrowUpDown className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14}/>
+                        <select 
+                            value={ordenacao}
+                            onChange={(e) => setOrdenacao(e.target.value)}
+                            className="w-full pl-9 pr-8 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-600 outline-none focus:border-purple-500 appearance-none cursor-pointer"
+                        >
+                            <option value="DATA_ASC">Data (Jan → Dez)</option>
+                            <option value="DATA_DESC">Data (Dez → Jan)</option>
+                            <option value="VALOR_DESC">Valor (Maior)</option>
+                            <option value="VALOR_ASC">Valor (Menor)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {/* LISTAGEM SEPARADA POR CARTÃO */}
+        <div className="space-y-8">
+            {cartoesVisiveis.map((cartao: any) => {
+                const transacoesDoCartao = transacoesProcessadas.filter((t) => t.cartaoId === cartao.id);
+                if (transacoesDoCartao.length === 0) return null;
+
+                const totalTabela = transacoesDoCartao.reduce((acc, curr) => acc + curr.valor, 0);
+
+                return (
+                    <div key={cartao.id} className="bg-white rounded-3xl shadow-lg border border-slate-100 overflow-hidden animate-in fade-in slide-in-from-bottom-2">
+                        <div className="px-6 py-4 border-b border-slate-100 flex justify-between items-center" style={{ borderLeft: `6px solid ${cartao.cor}` }}>
+                            <div className="flex items-center gap-3">
+                                <div className="p-2 rounded-lg bg-slate-50">
+                                    <CreditCard size={20} style={{ color: cartao.cor }} />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-slate-800 text-lg">{cartao.nome}</h3>
+                                    <p className="text-xs text-slate-400 font-medium">Vencimento dia {cartao.vencimento}</p>
+                                </div>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Total Listado</p>
+                                <p className="font-bold text-slate-900 text-lg">
+                                    {totalTabela.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-slate-50/50 text-slate-400 font-bold text-[10px] uppercase tracking-widest border-b border-slate-100">
+                                    <tr>
+                                        <th className="px-6 py-3 pl-8 w-1/2">Descrição / Parcela</th>
+                                        <th className="px-4 py-3 text-center">Mês Ref.</th>
+                                        <th className="px-4 py-3 text-right">Valor</th>
+                                        <th className="px-6 py-3 text-right">Ações</th>
                                     </tr>
-                                )
-                            })}
-                        </tbody>
-                    </table>
+                                </thead>
+                                <tbody className="divide-y divide-slate-50">
+                                    {transacoesDoCartao.map((t: any) => (
+                                        <tr key={t.id} className="hover:bg-slate-50 transition-colors group">
+                                            <td className="px-6 py-4 pl-8 font-semibold text-slate-700">{t.descricao}</td>
+                                            <td className="px-4 py-4 text-center">
+                                                <span className="inline-block px-2 py-1 bg-slate-100 rounded text-slate-600 text-xs font-bold border border-slate-200">
+                                                    {new Date(0, t.mes - 1).toLocaleString('pt-BR', { month: 'short' }).toUpperCase()}/{t.ano}
+                                                </span>
+                                            </td>
+                                            <td className="px-4 py-4 text-right font-bold text-slate-800">
+                                                {t.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                            </td>
+                                            <td className="px-6 py-4 text-right">
+                                                <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                    <button onClick={() => setEditingTransacao(t)} className="p-1.5 bg-white border border-slate-200 text-blue-600 rounded-lg hover:bg-blue-50 transition shadow-sm"><Edit2 size={14} /></button>
+                                                    <form action={async () => {
+                                                        if(confirm("Tem certeza que deseja excluir este lançamento?")) { await deletarTransacaoPorId(t.id); }
+                                                    }}>
+                                                        <button className="p-1.5 bg-white border border-slate-200 text-red-600 rounded-lg hover:bg-red-50 transition shadow-sm"><Trash2 size={14} /></button>
+                                                    </form>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                );
+            })}
+
+            {transacoesProcessadas.length === 0 && (
+                <div className="p-12 text-center text-slate-400 flex flex-col items-center bg-white rounded-3xl border border-dashed border-slate-200">
+                    <Filter size={32} className="mb-2 opacity-20"/>
+                    <p>Nenhum lançamento encontrado com esses filtros.</p>
                 </div>
             )}
         </div>
@@ -222,7 +335,16 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                     </div>
                     <button onClick={() => setShowModalDespesa(false)} className="bg-white/10 p-1.5 rounded-full hover:bg-white/20"><X size={20}/></button>
                 </div>
+                
                 <form action={async (formData) => {
+                    const valorParcela = parseFloat(formData.get('valor') as string);
+                    const qtdParcelas = parseInt(formData.get('parcelas') as string);
+                    
+                    if (!isNaN(valorParcela) && !isNaN(qtdParcelas)) {
+                        const valorTotal = valorParcela * qtdParcelas;
+                        formData.set('valor', valorTotal.toString());
+                    }
+
                     await criarCompraCartao(formData);
                     setShowModalDespesa(false);
                 }} className="p-6 space-y-4">
@@ -232,14 +354,16 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                     </div>
                     <div className="grid grid-cols-2 gap-4">
                         <div>
-                            <label className="text-[10px] font-bold text-slate-500 uppercase">Valor Total</label>
+                            <label className="text-[10px] font-bold text-slate-500 uppercase">Valor da Parcela</label>
                             <input name="valor" type="number" step="0.01" placeholder="0,00" className="w-full p-3 border rounded-xl bg-slate-50 text-sm font-bold" required />
                         </div>
                         <div>
                             <label className="text-[10px] font-bold text-slate-500 uppercase">Parcelas</label>
                             <select name="parcelas" className="w-full p-3 border rounded-xl bg-slate-50 text-sm font-bold">
                                 <option value="1">À Vista (1x)</option>
-                                {[2,3,4,5,6,10,12,18,24].map(n => <option key={n} value={n}>{n}x</option>)}
+                                {[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24].map(n => (
+                                    <option key={n} value={n}>{n}x</option>
+                                ))}
                             </select>
                         </div>
                     </div>
@@ -252,10 +376,17 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
                         </div>
                         <div>
                              <label className="text-[10px] font-bold text-slate-500 uppercase">Categoria</label>
-                             <select name="categoriaId" className="w-full p-3 border rounded-xl bg-slate-50 text-sm font-bold" defaultValue="">
+                             
+                             {/* AQUI ESTÁ A ALTERAÇÃO DO PADRÃO */}
+                             <select 
+                                name="categoriaId" 
+                                className="w-full p-3 border rounded-xl bg-slate-50 text-sm font-bold"
+                                defaultValue={categoriaCartaoPadrao ? categoriaCartaoPadrao.id : ""}
+                             >
                                 <option value="" disabled>Selecione...</option>
                                 {categorias.map((c: any) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                              </select>
+
                         </div>
                     </div>
                     <div className="bg-blue-50 p-3 rounded-xl flex items-center gap-3">
@@ -274,7 +405,7 @@ export function TabsGerenciador({ children, cartoes = [], categorias = [], trans
         </div>
       )}
 
-      {/* --- MODAL: EDITAR TRANSAÇÃO (NOVO) --- */}
+      {/* --- MODAL: EDITAR TRANSAÇÃO --- */}
       {editingTransacao && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-in fade-in">
              <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm animate-in zoom-in-95 overflow-hidden">
